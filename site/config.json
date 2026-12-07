@@ -1,0 +1,62 @@
+{
+  "source": "web",
+  "refreshHours": 6,
+  "monthsBack": 12,
+  "monthsForward": 6,
+  "crseTracseSe": "C0104",
+  "scheduleMinHours": 12,
+  "companies": [
+    {
+      "id": "goorm",
+      "name": "구름",
+      "brand": "AI 캠퍼스 Prism",
+      "keywords": [
+        "구름"
+      ],
+      "own": true,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 0
+    },
+    {
+      "id": "sparta",
+      "name": "팀스파르타",
+      "brand": "KANT",
+      "keywords": [
+        "팀스파르타"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 1
+    },
+    {
+      "id": "elice",
+      "name": "엘리스",
+      "brand": "엘리스 AI 캠퍼스",
+      "keywords": [
+        "엘리스"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 2
+    },
+    {
+      "id": "multicampus",
+      "name": "멀티캠퍼스",
+      "brand": "멀티캠퍼스 AI 캠퍼스",
+      "keywords": [
+        "멀티캠퍼스"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 3
+    }
+  ]
+}

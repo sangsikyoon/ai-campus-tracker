@@ -1,0 +1,6 @@
+# 로컬 앱의 설정(인증키)과 수집 데이터(내부 집계 포함)는 저장소에 올리지 않습니다
+/config.json
+/data/
+/share/out/
+# 공개 사이트: site/config.json 과 site/data/ 는 올리고, 빌드 결과만 뺍니다
+/site/dist/

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 캠퍼스 모집 트래커</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23191919'/%3E%3Cpath d='M8 22l5-6 4 3 7-9' stroke='%23fff' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">
+        <div class="brand-title">AI 캠퍼스 모집 트래커</div>
+        <div class="brand-sub" id="brandSub">고용24 훈련과정 데이터 · K-디지털 트레이닝</div>
+      </div>
+      <div class="top-actions">
+        <span id="modeChip" class="mode-chip"></span>
+        <span id="lastUpdated" class="muted small"></span>
+        <button id="refreshBtn" class="btn btn-primary" type="button">새로고침</button>
+      </div>
+    </div>
+    <nav class="wrap tabs" role="tablist" aria-label="화면">
+      <button role="tab" type="button" data-tab="overview">개요</button>
+      <button role="tab" type="button" data-tab="courses">과정 목록</button>
+      <button role="tab" type="button" data-tab="own" id="ownTab">우리 회사</button>
+      <button role="tab" type="button" data-tab="settings">설정</button>
+    </nav>
+  </header>
+
+  <div id="banner" class="wrap"></div>
+  <div id="filters" class="wrap filters"></div>
+  <main id="view" class="wrap"></main>
+
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" class="drawer" hidden aria-modal="true" role="dialog"></aside>
+  <div id="tooltip" class="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/charts.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
