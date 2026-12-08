@@ -22,11 +22,10 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     env:
       TZ: Asia/Seoul # 날짜별 추이를 한국 날짜로 끊기
+    outputs:
+      collected: ${{ steps.build.outputs.collected }}
     steps:
       - uses: actions/checkout@v5
 
@@ -51,18 +50,36 @@ jobs:
             git push
           fi
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
 
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site/dist
 
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
+    steps:
       - name: 배포
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+
+      - name: 잠시 기다렸다가 다시 시도
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 60
+
+      - name: 배포 재시도
+        id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
 
       - name: 수집 실패 알림
-        if: steps.build.outputs.collected == 'failed'
+        if: needs.collect.outputs.collected == 'failed'
         run: |
-          echo "::error::고용24 수집에 실패했습니다. '수집하고 사이트 만들기' 단계 로그를 확인하세요. 사이트는 이전 데이터로 배포됐습니다."
+          echo "::error::고용24 수집에 실패했습니다. collect 작업의 '수집하고 사이트 만들기' 로그를 확인하세요. 사이트는 이전 데이터로 배포됐습니다."
           exit 1
