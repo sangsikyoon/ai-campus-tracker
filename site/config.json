@@ -57,6 +57,97 @@
       "titleExclude": [],
       "excludeOrgIds": [],
       "slot": 3
+    },
+    {
+      "id": "kcci",
+      "name": "대한상공회의소",
+      "brand": "",
+      "keywords": [
+        "대한상공회의소"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 4
+    },
+    {
+      "id": "ksa",
+      "name": "한국표준협회",
+      "brand": "",
+      "keywords": [
+        "한국표준협회"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 5
+    },
+    {
+      "id": "smartin",
+      "name": "스마트인재원",
+      "brand": "",
+      "keywords": [
+        "스마트인재원"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 6
+    },
+    {
+      "id": "encore",
+      "name": "엔코아",
+      "brand": "",
+      "keywords": [
+        "엔코아"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 7
+    },
+    {
+      "id": "skku",
+      "name": "성균관대학교",
+      "brand": "",
+      "keywords": [
+        "성균관대학교"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 8
+    },
+    {
+      "id": "soldesk",
+      "name": "솔데스크",
+      "brand": "",
+      "keywords": [
+        "솔데스크"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 9
+    },
+    {
+      "id": "modulabs",
+      "name": "모두의연구소",
+      "brand": "",
+      "keywords": [
+        "모두의연구소"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 10
     }
   ]
 }

@@ -106,10 +106,16 @@ async function load() {
   if (!READONLY && S.data.status && S.data.status.running) poll();
 }
 
+/* 기업 식별색: 검증된 8색을 슬롯 순서로. 9번째 기관부터는 새 색을 만들지 않고 회색(기타)으로 묶습니다 */
+const MAX_CO = 12;
+const HUES = 8;
+const isOther = (co) => !co || co.slot == null || co.slot >= HUES;
+const slotColor = (slot) => (slot != null && slot < HUES ? `var(--s${slot + 1})` : 'var(--s-other)');
+
 function prepare() {
   const d = S.data;
   S.today = d.today;
-  S.companies = d.config.companies.map((c) => ({ ...c, color: `var(--s${c.slot + 1})` }));
+  S.companies = d.config.companies.map((c) => ({ ...c, color: slotColor(c.slot) }));
   S.byId = Object.fromEntries(S.companies.map((c) => [c.id, c]));
   S.own = S.companies.find((c) => c.own) || null;
   for (const id of [...S.filters.off]) if (!S.byId[id]) S.filters.off.delete(id);
@@ -232,10 +238,13 @@ function valueAt(c, d) {
 
 function trendSeries(courses, metric) {
   const dates = [...new Set(courses.flatMap((c) => (c.history || []).map((h) => h.d)))].sort();
-  return S.companies
-    .filter((co) => !S.filters.off.has(co.id))
+  const on = S.companies.filter((co) => !S.filters.off.has(co.id));
+  const others = on.filter(isOther);
+  const groups = on.filter((co) => !isOther(co)).map((co) => ({ id: co.id, name: co.name, color: co.color, ids: [co.id] }));
+  if (others.length) groups.push({ id: 'other', name: others.length === 1 ? others[0].name : `기타 ${others.length}곳 합산`, color: 'var(--s-other)', ids: others.map((co) => co.id) });
+  return groups
     .map((co) => {
-      const cs = courses.filter((c) => c.companyId === co.id);
+      const cs = courses.filter((c) => co.ids.includes(c.companyId));
       const points = dates.map((d) => {
         let num = 0;
         let den = 0;
@@ -963,7 +972,7 @@ function openDrawer(key) {
   $('#drawerBackdrop').hidden = false;
 
   const h = c.history || [];
-  const series = [{ id: 'reg', name: '신청', color: co.color, points: h.map((r) => ({ x: r.d, y: r.reg })) }];
+  const series = [{ id: 'reg', name: '신청', color: isOther(co) ? 'var(--ink)' : co.color, points: h.map((r) => ({ x: r.d, y: r.reg })) }];
   if (h.some((r) => r.par || (web && r.par != null))) series.push({ id: 'par', name: '수강 확정', color: 'var(--ink-3)', points: h.map((r) => ({ x: r.d, y: r.par })) });
   Charts.line($('#drawerChart'), {
     series,
@@ -1001,7 +1010,7 @@ function renderSettings(v) {
   const companies = d.companies
     .map((c, idx) => {
       const orgs = (S.data.orgs && S.data.orgs[c.id]) || [];
-      const color = `var(--s${(c.slot ?? 0) + 1})`;
+      const color = slotColor(c.slot ?? 0);
       return `<div class="company-block" data-idx="${idx}">
         <div class="cb-head"><span class="dot" style="background:${color}"></span><span class="name">${esc(c.name || '새 기관')}</span>
           <label class="radio-inline"><input type="radio" name="own" data-own="${idx}" ${c.own ? 'checked' : ''}> 우리 회사</label>
@@ -1082,8 +1091,8 @@ function renderSettings(v) {
     </div>
 
     <div class="card">
-      <div class="card-head"><div><h2 class="card-title">추적 기관</h2><div class="card-sub">최대 8곳 · 색은 기관에 고정됩니다</div></div>
-        ${d.companies.length < 8 ? '<button class="btn btn-sm" type="button" id="addCompany">+ 기관 추가</button>' : ''}</div>
+      <div class="card-head"><div><h2 class="card-title">추적 기관</h2><div class="card-sub">최대 ${MAX_CO}곳 · 색은 기관에 고정됩니다 (9번째부터는 회색)</div></div>
+        ${d.companies.length < MAX_CO ? '<button class="btn btn-sm" type="button" id="addCompany">+ 기관 추가</button>' : ''}</div>
       ${companies}
     </div>
 
@@ -1298,7 +1307,7 @@ document.addEventListener('click', (e) => {
   const trackOrg = t.closest('[data-track-org]');
   if (trackOrg) {
     readDraftFromForm();
-    if (S.draft.companies.length >= 8) return toast('추적 기관은 8곳까지입니다. 하나를 지운 뒤 추가하세요.');
+    if (S.draft.companies.length >= MAX_CO) return toast(`추적 기관은 ${MAX_CO}곳까지입니다. 하나를 지운 뒤 추가하세요.`);
     const name = trackOrg.dataset.trackOrg.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|재단법인|\(사\)|사단법인/g, '').trim() || trackOrg.dataset.trackOrg;
     S.draft.companies.push({ id: '', name, brand: '', keywords: [name], own: false, titleInclude: [], titleExclude: [], excludeOrgIds: [], slot: lowestFreeSlot(S.draft.companies) });
     renderSettings($('#view'));
