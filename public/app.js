@@ -34,6 +34,32 @@ const METRICS = [
   ['fill', '개강 전 충원율'],
   ['par', '수강 확정 인원'],
 ];
+// 개강까지 남은 기간 필터 (개강 전 회차에만 적용)
+const WITHIN = [
+  [0, '전체'],
+  [30, '1개월 이내'],
+  [90, '3개월 이내'],
+  [180, '6개월 이내'],
+];
+// 순위 · 인기 탭
+const RANK_SCOPES = [
+  ['upcoming', '개강 전'],
+  ['past', '개강한 회차'],
+  ['all', '전체'],
+];
+const RANK_AT = [
+  [0, '현재'],
+  [30, 'D-30'],
+  [90, 'D-90'],
+  [180, 'D-180'],
+];
+const RANK_METRICS = [
+  ['fill', '충원율'],
+  ['reg', '신청 인원'],
+  ['conf', '확정률'],
+  ['delta7', '최근 7일 증가'],
+];
+const TABS = ['overview', 'rank', 'courses', 'own', 'settings'];
 const TRAIN_TYPES = [
   ['C0104', 'K-디지털 트레이닝 (C0104)'],
   ['', '훈련유형 전체'],
@@ -60,7 +86,8 @@ const showEnrolled = (c) => c.enrolled != null && (isWeb() || c.phase !== 'recru
 const S = {
   data: null,
   tab: 'overview',
-  filters: { off: new Set(), period: 'all', q: '', category: '' },
+  filters: { off: new Set(), period: 'all', q: '', category: '', program: 'all', within: 0 },
+  rank: { scope: 'upcoming', at: 0, metric: 'fill', group: 'cohort', limit: 30, orgLimit: 20 },
   sort: { key: 'start', dir: -1 },
   phase: 'all',
   metric: 'reg',
@@ -119,7 +146,16 @@ function prepare() {
   S.byId = Object.fromEntries(S.companies.map((c) => [c.id, c]));
   S.own = S.companies.find((c) => c.own) || null;
   for (const id of [...S.filters.off]) if (!S.byId[id]) S.filters.off.delete(id);
+  // 사업: 설정에 켜 둔 것 + 데이터에 실제로 있는 것
+  const list = (d.config.programList && d.config.programList.length ? d.config.programList : [{ id: 'aicampus', name: 'AI캠퍼스' }]).slice();
+  for (const c of d.courses) if (c.program && !list.some((p) => p.id === c.program)) list.push({ id: c.program, name: c.program });
+  S.programs = list.filter((p) => d.courses.some((c) => (c.program || 'aicampus') === p.id) || list.length === 1);
+  if (!S.programs.length) S.programs = list.slice(0, 1);
+  S.programName = Object.fromEntries(list.map((p) => [p.id, p.name]));
+  if (S.filters.program !== 'all' && !S.programs.some((p) => p.id === S.filters.program)) S.filters.program = 'all';
   d.courses.forEach(derive);
+  // 추이 기록이 시작된 날 (D-30 같은 과거 시점 값이 있는지 안내할 때 씀)
+  S.historyStart = d.courses.reduce((m, c) => (c.history && c.history[0] && (!m || c.history[0].d < m) ? c.history[0].d : m), null);
 }
 
 function deltaSince(c, days) {
@@ -166,17 +202,28 @@ function inPeriod(c) {
   if (p === 'all' || !c.start) return true;
   if (p === 'year') return c.start.slice(0, 4) === S.today.slice(0, 4);
   if (p === 'recent') return c.start >= addDays(S.today, -90);
-  if (p === 'upcoming') return c.phase === 'recruiting';
+  if (p === 'upcoming') return c.phase === 'recruiting' && inWithin(c);
   return true;
 }
 
-function visible({ companyId = null } = {}) {
+/** 개강까지 남은 기간 필터: 0 이면 제한 없음 */
+const inWithin = (c) => !S.filters.within || (c.dday != null && c.dday <= S.filters.within);
+
+/**
+ * 화면에 보일 회차.
+ *  기본: 추적 기관 회차만 (기관 칩으로 끈 기관 제외)
+ *  market: 사업 안의 모든 기관 (순위 · 인기 탭)
+ */
+function visible({ companyId = null, market = false } = {}) {
   const f = S.filters;
   const q = f.q.trim().toLowerCase();
   return S.data.courses.filter((c) => {
     if (c.hidden && !S.showHidden) return false;
-    if (companyId ? c.companyId !== companyId : f.off.has(c.companyId)) return false;
-    if (f.category && c.category !== f.category) return false;
+    if (companyId) {
+      if (c.companyId !== companyId) return false;
+    } else if (!market && (!c.companyId || f.off.has(c.companyId))) return false;
+    if (f.program !== 'all' && (c.program || 'aicampus') !== f.program) return false;
+    if (!market && f.category && c.category !== f.category) return false;
     if (q && !`${c.title} ${c.orgName}`.toLowerCase().includes(q)) return false;
     return inPeriod(c);
   });
@@ -329,7 +376,9 @@ function renderHeader() {
   const chip = $('#modeChip');
   chip.textContent = SOURCE_NAME[d.source] || (d.demo ? '데모 데이터' : '고용24');
   chip.className = `mode-chip ${d.demo ? 'demo' : 'live'}`;
-  $('#brandSub').textContent = d.source === 'web' ? '고용24 훈련과정 데이터 · K-디지털트레이닝(AI캠퍼스) 과정' : '고용24 훈련과정 데이터 · K-디지털 트레이닝';
+  const onlyAi = S.programs.length === 1 && S.programs[0].id === 'aicampus';
+  $('#brandSub').textContent =
+    d.source !== 'web' ? '고용24 훈련과정 데이터 · K-디지털 트레이닝' : onlyAi ? '고용24 훈련과정 데이터 · K-디지털트레이닝(AI캠퍼스) 과정' : `고용24 훈련과정 데이터 · ${S.programs.map((p) => p.name).join(' · ')}`;
   const last = d.meta && d.meta.lastRefresh;
   $('#lastUpdated').textContent = !d.demo && last ? `${fmtTime(last.at)} 수집${READONLY ? ' · 6시간마다 자동 갱신' : ''}` : '';
   if (READONLY) $('#refreshBtn').hidden = true;
@@ -378,8 +427,9 @@ function renderFilters() {
     return;
   }
   const f = S.filters;
+  const rank = S.tab === 'rank';
   const chips =
-    S.tab === 'own'
+    S.tab === 'own' || rank
       ? ''
       : S.companies
           .map(
@@ -395,16 +445,33 @@ function renderFilters() {
           .map((c) => `<option value="${esc(c)}" ${f.category === c ? 'selected' : ''}>${esc(c)}</option>`)
           .join('')}</select>`
       : '';
-  el.innerHTML = `${chips}
-    <div class="seg" role="group" aria-label="개강일 기간">${PERIODS.map(([v, l]) => `<button type="button" data-period="${v}" aria-pressed="${f.period === v}">${l}</button>`).join('')}</div>
-    ${catSel}<span class="spacer"></span>
+  // 사업이 둘 이상일 때만 사업 선택이 나옵니다
+  const progSeg =
+    S.programs.length > 1
+      ? `<div class="seg" role="group" aria-label="사업">${[['all', '사업 전체'], ...S.programs.map((p) => [p.id, p.name])]
+          .map(([v, l]) => `<button type="button" data-program="${esc(v)}" aria-pressed="${f.program === v}">${esc(l)}</button>`)
+          .join('')}</div>`
+      : '';
+  // 순위 탭은 자체 조건(대상 · 기준 시점)을 쓰므로 기간 필터를 숨깁니다
+  const periodSeg = rank
+    ? ''
+    : `<div class="seg" role="group" aria-label="개강일 기간">${PERIODS.map(([v, l]) => `<button type="button" data-period="${v}" aria-pressed="${f.period === v}">${l}</button>`).join('')}</div>`;
+  el.innerHTML = `${progSeg}${chips}${periodSeg}${!rank && f.period === 'upcoming' ? withinSeg() : ''}
+    ${rank ? '' : catSel}<span class="spacer"></span>
     <input type="search" id="fSearch" placeholder="과정명 · 기관명 검색" value="${esc(f.q)}" aria-label="검색">`;
+}
+
+function withinSeg() {
+  return `<div class="seg-wrap"><span class="seg-label">개강까지</span><div class="seg" role="group" aria-label="개강까지 남은 기간">${WITHIN.map(
+    ([v, l]) => `<button type="button" data-within="${v}" aria-pressed="${S.filters.within === v}">${l}</button>`,
+  ).join('')}</div></div>`;
 }
 
 function renderView() {
   Charts.hideTip();
   const v = $('#view');
   if (S.tab === 'overview') renderOverview(v);
+  else if (S.tab === 'rank') renderRank(v);
   else if (S.tab === 'courses') renderCourses(v);
   else if (S.tab === 'own') renderOwn(v);
   else renderSettings(v);
@@ -505,7 +572,7 @@ function renderOverview(v) {
     .join('');
   const mk = S.data.market;
   const note = web
-    ? `정원 = 고용24 모집인원 · 신청 = 수강신청인원 · 수강 확정 = 수강확정인원 (모두 회차 상세 페이지 기준) · 과정 취업률 = 고용24 "훈련과정별 취업률"을 과정마다 한 번씩 평균 · 공개 페이지 모드는 AI캠퍼스 과정만 모읍니다${mk ? ` · 전국 AI캠퍼스 ${fmt(mk.orgs.length)}개 기관 · ${fmt(mk.courses)}개 과정 (${esc(fmtTime(mk.at))} 기준)` : ''}`
+    ? `정원 = 고용24 모집인원 · 신청 = 수강신청인원 · 수강 확정 = 수강확정인원 (모두 회차 상세 페이지 기준) · 과정 취업률 = 고용24 "훈련과정별 취업률"을 과정마다 한 번씩 평균 · 이 표는 추적 기관만, 전체 기관 비교는 "순위 · 인기" 탭${mk ? ` · 전국 AI캠퍼스 ${fmt(mk.orgs.length)}개 기관 · ${fmt(mk.courses)}개 과정 (${esc(fmtTime(mk.at))} 기준)` : ''}`
     : '신청 = 고용24 수강신청 인원(regCourseMan) · 수강 확정 = 고용24 훈련일정의 수강인원(totParMks) · 수료 = 수료인원(finiCnt) · 취업률은 수료 후 3개월 고용보험 기준이 나온 회차만 평균';
   const compare = `<div class="card row-gap">
     <div class="card-head"><div><h2 class="card-title">기관별 모집 현황</h2><div class="card-sub">${web ? '개강 전 회차의 신청·정원, 전체 회차의 수강 확정 인원 (기간 필터 적용)' : '개강 전 회차의 신청·정원, 개강한 회차의 수강 확정·수료 인원 (기간 필터 적용)'}</div></div></div>
@@ -556,6 +623,287 @@ function renderOverview(v) {
     refLines: S.metric === 'fill' ? [{ y: 100, label: '정원 100%' }] : [],
     emptyText: S.data.demo ? '표시할 데이터가 없습니다.' : '추이는 수집한 날이 2일 이상 쌓이면 표시됩니다. 자동 새로고침을 켜두면 매일 기록됩니다.',
   });
+}
+
+/* ═════════ 순위 · 인기 ═════════ */
+
+/**
+ * 회차의 "개강 n일 전" 값. n = 0 이면 지금 값.
+ * 그 시점이 아직 안 왔거나, 그때는 아직 수집하기 전이라 기록이 없으면 null.
+ */
+function snapAt(c, n) {
+  if (!n) return { reg: c.applicants ?? null, cap: c.capacity ?? null, par: showEnrolled(c) ? c.enrolled : null };
+  if (!c.start) return null;
+  const d = addDays(c.start, -n);
+  if (d > S.today) return null;
+  const r = valueAt(c, d);
+  if (!r || r.reg == null) return null;
+  return { reg: r.reg, cap: r.cap ?? c.capacity ?? null, par: r.par ?? null, d: r.d };
+}
+
+function snapText(c, n) {
+  if (!c.start) return '–';
+  if (addDays(c.start, -n) > S.today) return '<span class="muted">아직</span>';
+  const s = snapAt(c, n);
+  if (!s) return '<span class="muted">기록 없음</span>';
+  return `<b>${fmt(s.reg)}</b> / ${fmt(s.cap)}명${s.cap ? ` · ${pct(s.reg / s.cap)}` : ''}`;
+}
+
+function rankScopeOk(c) {
+  const sc = S.rank.scope;
+  if (sc === 'upcoming') return c.phase === 'recruiting' && inWithin(c);
+  if (sc === 'past') return c.phase === 'training' || c.phase === 'done';
+  return true;
+}
+
+/** 회차 묶음 하나의 합계 (기준 시점 값이 있는 회차만) */
+function rankStats(list, at) {
+  let n = 0;
+  let reg = 0;
+  let cap = 0;
+  let par = 0;
+  let parCap = 0;
+  let parN = 0;
+  let d7 = 0;
+  let d7N = 0;
+  for (const c of list) {
+    const s = snapAt(c, at);
+    if (!s || s.reg == null) continue;
+    n++;
+    reg += s.reg;
+    cap += s.cap || 0;
+    if (s.par != null) {
+      par += s.par;
+      parCap += s.cap || 0;
+      parN++;
+    }
+    if (!at && c.delta7 != null) {
+      d7 += c.delta7;
+      d7N++;
+    }
+  }
+  return {
+    n,
+    reg: n ? reg : null,
+    cap: n ? cap : null,
+    par: parN ? par : null,
+    fill: n && cap ? reg / cap : null,
+    conf: parN && parCap ? par / parCap : null,
+    delta7: d7N ? d7 : null,
+  };
+}
+
+/** 회차별 또는 과정별(같은 과정의 회차를 합침) 단위 */
+function rankUnits(courses) {
+  if (S.rank.group === 'cohort') return courses.map((c) => ({ id: c.key, list: [c], c }));
+  const m = new Map();
+  for (const c of courses) {
+    const id = `${c.orgId}_${c.trprId}`;
+    const u = m.get(id) || { id, list: [] };
+    u.list.push(c);
+    m.set(id, u);
+  }
+  for (const u of m.values()) {
+    // 대표 회차: 가장 가까운 개강 전 회차, 없으면 가장 최근에 개강한 회차
+    const up = u.list.filter((c) => c.phase === 'recruiting').sort((a, b) => a.dday - b.dday);
+    u.c = up[0] || [...u.list].sort((a, b) => (b.start || '').localeCompare(a.start || ''))[0];
+  }
+  return [...m.values()];
+}
+
+function sortByMetric(rows, metric) {
+  return rows.sort((a, b) => {
+    const va = a.r[metric];
+    const vb = b.r[metric];
+    if (va == null && vb == null) return (b.r.reg ?? -1) - (a.r.reg ?? -1);
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return vb - va || (b.r.reg ?? 0) - (a.r.reg ?? 0);
+  });
+}
+
+const coColor = (co) => (co && !isOther(co) ? co.color : 'var(--ink-3)');
+const meterOf = (r, color) =>
+  r == null ? '–' : `<span class="meter" style="--c:${color}" aria-hidden="true"><i style="width:${Math.min(100, r * 100)}%"></i></span> ${pct(r)}`;
+
+/** 기관 표시: 추적 기관이면 색 점 + 기관 이름, 아니면 훈련기관명만 */
+function orgLabel(c) {
+  const co = S.byId[c.companyId];
+  return co ? `${dot(co)}<b>${esc(co.name)}</b>` : `<span>${esc(c.orgName)}</span>`;
+}
+// 추적 기관 이름과 훈련기관 공식명이 다를 때만 공식명을 덧붙임
+const orgExtra = (co, orgName) => (co && String(orgName).replace(/\s+/g, '') !== co.name.replace(/\s+/g, '') ? ` <span class="muted small">${esc(orgName)}</span>` : '');
+const programTag = (c) => (S.programs.length > 1 && S.filters.program === 'all' ? ` · ${esc(S.programName[c.program || 'aicampus'] || '')}` : '');
+
+function topItem(c, i, main, sub) {
+  return `<div class="up-item rank-item" data-key="${esc(c.key)}" tabindex="0" role="button">
+    <div class="rank-no">${i + 1}</div>
+    <div style="min-width:0"><div class="up-title">${esc(c.title)}</div><div class="up-meta">${orgLabel(c)} · ${sub}${programTag(c)}</div></div>
+    <div class="up-right"><span class="nums rank-val">${main}</span></div>
+  </div>`;
+}
+
+function topCard(title, sub, items, empty) {
+  return `<div class="card">
+    <div class="card-head"><div><h2 class="card-title">${title}</h2><div class="card-sub">${sub}</div></div></div>
+    <div class="up-list">${items.length ? items.join('') : `<div class="empty small">${empty}</div>`}</div>
+  </div>`;
+}
+
+function renderRank(v) {
+  const R = S.rank;
+  if (R.at && R.metric === 'delta7') R.metric = 'fill';
+  const all = visible({ market: true });
+  const by = (f) => (a, b) => f(b) - f(a);
+
+  // 한눈에: 인기 과정 · 관심 급상승 · 지난 인기 과정
+  const upcoming = all.filter((c) => c.phase === 'recruiting' && (R.scope !== 'upcoming' || inWithin(c)) && c.capacity);
+  const hot = upcoming
+    .filter((c) => c.applicants != null)
+    .sort((a, b) => b.fill - a.fill || b.applicants - a.applicants)
+    .slice(0, 5)
+    .map((c, i) => topItem(c, i, `<b>${pct(c.fill)}</b>`, `D-${c.dday} · 신청 ${fmt(c.applicants)}/${fmt(c.capacity)}명`));
+  const rising = all
+    .filter((c) => c.delta7 > 0)
+    .sort(by((c) => c.delta7))
+    .slice(0, 5)
+    .map((c, i) => topItem(c, i, `<b>+${fmt(c.delta7)}</b>명`, `${c.phase === 'recruiting' ? `D-${c.dday} · ` : ''}신청 ${fmt(c.applicants)}/${fmt(c.capacity)}명`));
+  const pastConf = (c) => (showEnrolled(c) && c.capacity ? c.enrolled / c.capacity : -1);
+  const past = all
+    .filter((c) => (c.phase === 'training' || c.phase === 'done') && pastConf(c) >= 0)
+    .sort((a, b) => pastConf(b) - pastConf(a) || b.enrolled - a.enrolled)
+    .slice(0, 5)
+    .map((c, i) => topItem(c, i, `<b>${pct(pastConf(c))}</b>`, `${esc(c.start || '')} 개강 · 확정 ${fmt(c.enrolled)}/${fmt(c.capacity)}명`));
+  const withinNote = R.scope === 'upcoming' && S.filters.within ? ` · 개강 ${S.filters.within / 30}개월 이내` : '';
+  const tops = `<div class="grid grid-3">
+    ${topCard('인기 과정', `개강 전 회차 · 충원율(신청 ÷ 정원) 높은 순${withinNote}`, hot, '개강 전 회차가 없습니다.')}
+    ${topCard('관심 급상승', '최근 7일 신청 인원이 많이 늘어난 회차', rising, S.historyStart && dayDiff(S.historyStart, S.today) >= 7 ? '최근 7일 동안 신청이 늘어난 회차가 없습니다.' : '수집 기록이 7일 넘게 쌓이면 나옵니다.')}
+    ${topCard('지난 인기 과정', '이미 개강한 회차 · 수강 확정률 높은 순', past, '개강한 회차가 없습니다.')}
+  </div>`;
+
+  // 조건
+  const seg = (label, items, attr, cur) =>
+    `<div class="seg-wrap">${label ? `<span class="seg-label">${label}</span>` : ''}<div class="seg" role="group" aria-label="${label || attr}">${items
+      .map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${String(cur) === String(k)}">${l}</button>`)
+      .join('')}</div></div>`;
+  const metrics = RANK_METRICS.filter(([k]) => !(R.at && k === 'delta7'));
+  const bar = `<div class="rank-bar">
+    ${seg('대상', RANK_SCOPES, 'rank-scope', R.scope)}
+    ${R.scope === 'upcoming' ? withinSeg() : ''}
+    ${seg('기준 시점', RANK_AT, 'rank-at', R.at)}
+    ${seg('순위 기준', metrics, 'rank-metric', R.metric)}
+    ${seg('', [['cohort', '회차별'], ['course', '과정별']], 'rank-group', R.group)}
+  </div>`;
+
+  const scoped = all.filter(rankScopeOk);
+  const atL = R.at ? `D-${R.at} ` : '';
+  const atNote = R.at
+    ? ` · <b>D-${R.at} 값</b>은 개강 ${R.at}일 전에 수집해 둔 기록입니다. 개강 시기가 달라도 같은 시점끼리 비교할 수 있습니다.`
+    : '';
+
+  // 사업별 비교 (사업이 둘 이상일 때)
+  let programCard = '';
+  if (S.programs.length > 1 && S.filters.program === 'all') {
+    const rows = sortByMetric(
+      S.programs.map((p) => {
+        const list = scoped.filter((c) => (c.program || 'aicampus') === p.id);
+        return { p, list, r: rankStats(list, R.at), orgs: new Set(list.map((c) => c.orgId)).size };
+      }),
+      R.metric,
+    );
+    programCard = `<div class="card row-gap">
+      <div class="card-head"><div><h2 class="card-title">사업별 비교</h2><div class="card-sub">${esc(RANK_SCOPES.find((s) => s[0] === R.scope)[1])} 회차 · ${esc(RANK_METRICS.find((m) => m[0] === R.metric)[1])} 순</div></div></div>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th class="num">#</th><th>사업</th><th class="num">기관</th><th class="num">회차</th><th class="num">정원</th><th class="num">${atL}신청</th><th class="num">${atL}충원율</th><th class="num">확정률</th>${R.at ? '' : '<th class="num">최근 7일</th>'}</tr></thead>
+        <tbody>${rows
+          .map(
+            (x, i) => `<tr><td class="num">${i + 1}</td><td><b>${esc(x.p.name)}</b></td><td class="num">${fmt(x.orgs)}</td><td class="num">${fmt(x.list.length)}</td>
+          <td class="num">${fmt(x.r.cap)}</td><td class="num"><b>${fmt(x.r.reg)}</b></td><td class="num">${meterOf(x.r.fill, 'var(--ink-3)')}</td><td class="num">${pct(x.r.conf)}</td>${R.at ? '' : `<td class="num">${x.r.delta7 == null ? '–' : signed(x.r.delta7)}</td>`}</tr>`,
+          )
+          .join('')}</tbody>
+      </table></div>
+    </div>`;
+  }
+
+  // 과정 순위
+  const allUnits = rankUnits(scoped).map((u) => ({ ...u, r: rankStats(u.list, R.at) }));
+  // 과거 시점(D-n)은 그때 기록이 있는 것만 순위에 올립니다
+  const units = sortByMetric(R.at ? allUnits.filter((u) => u.r.n) : allUnits, R.metric);
+  const noVal = allUnits.length - units.length;
+  const firstStart = S.historyStart ? addDays(S.historyStart, R.at) : null;
+  const atEmpty = R.at
+    ? `아직 D-${R.at} 시점 기록이 있는 회차가 없습니다.<br><span class="small">수집을 시작한 ${esc(S.historyStart || '–')}부터 기록하므로, ${esc(firstStart || '–')} 이후 개강하는 회차가 개강 ${R.at}일 전이 되면 값이 생깁니다.</span>`
+    : '조건에 맞는 회차가 없습니다.';
+  const rankNo = (r, i) => (r[R.metric] != null ? i + 1 : '–');
+  const courseRows = units
+    .slice(0, R.limit)
+    .map((u, i) => {
+      const c = u.c;
+      const co = S.byId[c.companyId];
+      const sub = R.group === 'course' && u.list.length > 1 ? `${u.list.length}개 회차 · 대표 ${esc(c.trprDegr)}회차` : `${esc(c.trprDegr)}회차`;
+      return `<tr data-key="${esc(c.key)}" tabindex="0" class="${co && co.own ? 'is-own' : ''}">
+        <td class="num rank-cell">${rankNo(u.r, i)}</td>
+        <td class="cell-title"><div class="t">${esc(c.title)}</div><div class="s org-line">${orgLabel(c)}${orgExtra(co, c.orgName)} · ${sub}${programTag(c)}</div></td>
+        <td class="num">${esc(c.start || '–')}<div class="small">${phaseCell(c)}</div></td>
+        <td class="num">${fmt(u.r.cap)}</td>
+        <td class="num"><b>${fmt(u.r.reg)}</b></td>
+        <td class="num">${meterOf(u.r.fill, coColor(co))}</td>
+        <td class="num">${fmt(u.r.par)}</td>
+        <td class="num">${pct(u.r.conf)}</td>
+        ${R.at ? '' : `<td class="num">${u.r.delta7 == null ? '–' : signed(u.r.delta7)}</td>`}
+      </tr>`;
+    })
+    .join('');
+  const courseCard = `<div class="card row-gap">
+    <div class="card-head"><div><h2 class="card-title">과정 순위</h2><div class="card-sub">${R.group === 'course' ? '과정' : '회차'} ${fmt(units.length)}개${R.at && noVal ? ` · D-${R.at} 기록이 없는 ${fmt(noVal)}개는 뺐습니다` : ''} · ${esc(RANK_METRICS.find((m) => m[0] === R.metric)[1])} 높은 순 · 행을 누르면 상세와 추이를 봅니다</div></div></div>
+    ${units.length ? `<div class="table-scroll"><table class="data clickable">
+      <thead><tr><th class="num">#</th><th>과정 · 기관</th><th class="num">개강</th><th class="num">정원</th><th class="num">${atL}신청</th><th class="num">${atL}충원율</th><th class="num">${atL}수강 확정</th><th class="num">${atL}확정률</th>${R.at ? '' : '<th class="num">최근 7일</th>'}</tr></thead>
+      <tbody>${courseRows}</tbody></table></div>
+      ${units.length > R.limit ? `<div class="more-row"><button class="btn btn-sm" type="button" data-rank-more="course">더 보기 (${fmt(units.length - R.limit)}개 남음)</button></div>` : ''}` : `<div class="empty">${atEmpty}</div>`}
+    <div class="footnote">충원율 = 신청 ÷ 정원 · 확정률 = 수강 확정 ÷ 정원 · 최근 7일 = 수강신청 인원 증가 (고용24는 조회수·관심 등록 수를 공개하지 않아 신청 증가로 관심도를 봅니다)${R.group === 'course' ? ' · 과정별은 같은 과정의 회차 합계' : ''}${atNote}</div>
+  </div>`;
+
+  // 기관 순위
+  const orgMap = new Map();
+  for (const c of scoped) {
+    const o = orgMap.get(c.orgId) || { c, list: [] };
+    o.list.push(c);
+    orgMap.set(c.orgId, o);
+  }
+  const orgs = sortByMetric(
+    [...orgMap.values()].map((o) => ({ ...o, r: rankStats(o.list, R.at), courses: new Set(o.list.map((c) => c.trprId)).size })).filter((o) => !R.at || o.r.n),
+    R.metric,
+  );
+  const ownIdx = S.own ? orgs.findIndex((o) => o.c.companyId === S.own.id && o.r[R.metric] != null) : -1;
+  const ownRank = ownIdx >= 0 ? ownIdx + 1 : 0;
+  const orgRows = orgs
+    .slice(0, R.orgLimit)
+    .map((o, i) => {
+      const co = S.byId[o.c.companyId];
+      return `<tr class="${co && co.own ? 'is-own' : ''}">
+        <td class="num rank-cell">${rankNo(o.r, i)}</td>
+        <td><div class="org-line">${co ? `${dot(co)}<b>${esc(co.name)}</b>${co.own ? '<span class="own-tag">우리</span>' : ''}${orgExtra(co, o.c.orgName)}` : esc(o.c.orgName)}</div></td>
+        <td class="num">${fmt(o.courses)}</td>
+        <td class="num">${fmt(o.list.length)}</td>
+        <td class="num">${fmt(o.r.cap)}</td>
+        <td class="num"><b>${fmt(o.r.reg)}</b></td>
+        <td class="num">${meterOf(o.r.fill, coColor(co))}</td>
+        <td class="num">${fmt(o.r.par)}</td>
+        <td class="num">${pct(o.r.conf)}</td>
+        ${R.at ? '' : `<td class="num">${o.r.delta7 == null ? '–' : signed(o.r.delta7)}</td>`}
+      </tr>`;
+    })
+    .join('');
+  const orgCard = `<div class="card row-gap">
+    <div class="card-head"><div><h2 class="card-title">기관 순위</h2><div class="card-sub">${fmt(orgs.length)}개 기관 · 같은 조건의 회차 합계${ownRank ? ` · ${esc(S.own.name)} ${ownRank}위` : ''}</div></div></div>
+    ${orgs.length ? `<div class="table-scroll"><table class="data">
+      <thead><tr><th class="num">#</th><th>기관</th><th class="num">과정</th><th class="num">회차</th><th class="num">정원</th><th class="num">${atL}신청</th><th class="num">${atL}충원율</th><th class="num">${atL}수강 확정</th><th class="num">${atL}확정률</th>${R.at ? '' : '<th class="num">최근 7일</th>'}</tr></thead>
+      <tbody>${orgRows}</tbody></table></div>
+      ${orgs.length > R.orgLimit ? `<div class="more-row"><button class="btn btn-sm" type="button" data-rank-more="org">더 보기 (${fmt(orgs.length - R.orgLimit)}곳 남음)</button></div>` : ''}` : `<div class="empty">${atEmpty}</div>`}
+    <div class="footnote">색 점이 있는 기관이 추적 기관입니다.${S.data.config.marketScope === 'tracked' ? ' 지금은 추적 기관만 수집하도록 설정돼 있어 다른 기관은 나오지 않습니다.' : ''}</div>
+  </div>`;
+
+  v.innerHTML = `${tops}${bar}${programCard}${courseCard}${orgCard}`;
 }
 
 /* ═════════ 과정 목록 ═════════ */
@@ -929,7 +1277,7 @@ function openDrawer(key) {
   dr.innerHTML = `
     <div class="drawer-head">
       <div style="min-width:0">
-        <div class="eyebrow">${dot(co)}${esc(co.name)} · ${esc(c.orgName)}</div>
+        <div class="eyebrow">${co ? `${dot(co)}${esc(co.name)} · ` : ''}${esc(c.orgName)}</div>
         <h2 class="drawer-title" id="drawerTitle">${esc(c.title)}</h2>
       </div>
       <button class="btn btn-ghost" type="button" data-close aria-label="닫기">✕</button>
@@ -948,10 +1296,14 @@ function openDrawer(key) {
     </div>
     <div class="section-title">신청 인원 추이</div>
     <div id="drawerChart"></div>
+    <div class="section-title">개강 전 시점별 신청 · 정원</div>
+    <dl class="kv">${[180, 90, 30].map((n) => `<dt>D-${n}</dt><dd>${snapText(c, n)}</dd>`).join('')}<dt>${c.phase === 'recruiting' ? '현재' : '최종 수집'}</dt><dd><b>${fmt(c.applicants)}</b> / ${fmt(c.capacity)}명${c.fill != null ? ` · ${pct(c.fill)}` : ''}</dd></dl>
+    <div class="footnote">"기록 없음"은 그 시점에 아직 이 회차를 수집하기 전이었다는 뜻입니다 (이 회차 첫 수집: ${esc(c.firstSeen || '–')}).</div>
     ${i ? `<div class="section-title">내부 집계 (최신)</div>
       <dl class="kv"><dt>지원자</dt><dd>${fmt(i.applicants)}</dd><dt>합격</dt><dd>${fmt(i.passed)}</dd><dt>수강 확정</dt><dd>${fmt(i.confirmed)}</dd><dt>메모</dt><dd>${esc(i.memo || '–')}</dd><dt>기준일</dt><dd>${esc(i.d)}</dd></dl>` : ''}
     <div class="section-title">과정 정보</div>
     <dl class="kv">
+      <dt>사업</dt><dd>${esc(S.programName[c.program || 'aicampus'] || c.program || '–')}</dd>
       <dt>과정 구분</dt><dd>${esc(c.category || '–')}</dd>
       <dt>과정ID</dt><dd>${esc(c.trprId)}</dd>
       <dt>훈련기관ID</dt><dd>${esc(c.orgId)}</dd>
@@ -962,7 +1314,7 @@ function openDrawer(key) {
       <dt>마지막 수집</dt><dd>${esc(c.lastSeen || '–')}</dd>
     </dl>
     ${
-      READONLY
+      READONLY || !co
         ? ''
         : `<div style="margin-top:22px"><button class="btn btn-sm" type="button" data-exclude="${esc(c.key)}" data-to="${c.hidden === 'manual' ? '0' : '1'}">${c.hidden === 'manual' ? '다시 추적하기' : '이 회차를 추적에서 빼기'}</button>
     ${c.hidden && c.hidden !== 'manual' ? `<div class="footnote">설정의 ${c.hidden === 'org' ? '훈련기관 선택' : '과정명 키워드'} 때문에 숨겨진 회차입니다.</div>` : ''}</div>`
@@ -1082,6 +1434,10 @@ function renderSettings(v) {
     <div class="card">
       <div class="card-head"><div><h2 class="card-title">수집 범위</h2><div class="card-sub">기간은 훈련 시작일(개강일) 기준입니다</div></div></div>
       <div class="form-grid">
+        <div class="field">수집 사업 (공개 페이지)<div class="check-row">${(cfg.programCatalog || [])
+          .map((p) => `<label><input type="checkbox" data-program-opt="${esc(p.id)}" ${(d.programs || ['aicampus']).includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`)
+          .join('')}</div><span class="hint">K-디지털트레이닝 일반은 과정이 800개 넘게 있어 첫 수집이 40분쯤 걸립니다. 기초역량훈련은 회차가 수천 개라 권하지 않습니다</span></div>
+        <label class="field">수집 기관 범위 (공개 페이지)<select id="marketScope"><option value="all" ${d.marketScope !== 'tracked' ? 'selected' : ''}>사업 안의 모든 기관 (순위 · 인기 과정용)</option><option value="tracked" ${d.marketScope === 'tracked' ? 'selected' : ''}>추적 기관만</option></select><span class="hint">모든 기관이면 순위 탭에서 전체 시장을 비교합니다. 개요 · 과정 목록은 어느 쪽이든 추적 기관만 보여 줍니다</span></label>
         <label class="field">훈련유형 (Open API)<select id="crseTracseSe">${TRAIN_TYPES.map(([k, l]) => `<option value="${k}" ${d.crseTracseSe === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">AI 캠퍼스는 K-디지털 트레이닝 안에 있습니다. 공개 페이지 모드는 AI캠퍼스 과정만 모읍니다</span></label>
         <label class="field">과거 몇 개월 개강분까지<input type="number" id="monthsBack" min="0" max="36" value="${d.monthsBack}"></label>
         <label class="field">앞으로 몇 개월 개강분까지<input type="number" id="monthsForward" min="0" max="18" value="${d.monthsForward}"></label>
@@ -1111,6 +1467,9 @@ function readDraftFromForm() {
   const d = S.draft;
   for (const id of ['monthsBack', 'monthsForward', 'refreshHours', 'scheduleMinHours']) d[id] = Number($(`#${id}`).value);
   d.crseTracseSe = $('#crseTracseSe').value;
+  const progs = $$('[data-program-opt]').filter((x) => x.checked).map((x) => x.dataset.programOpt);
+  d.programs = progs.length ? progs : ['aicampus'];
+  d.marketScope = $('#marketScope').value;
   const srcInput = $('input[name="source"]:checked');
   if (srcInput) d.source = srcInput.value;
   $$('.company-block').forEach((blk) => {
@@ -1139,6 +1498,8 @@ async function saveSettings() {
     refreshHours: d.refreshHours,
     scheduleMinHours: d.scheduleMinHours,
     crseTracseSe: d.crseTracseSe,
+    programs: d.programs,
+    marketScope: d.marketScope,
     companies: d.companies,
   };
   const key = $('#authKey').value.trim();
@@ -1224,7 +1585,42 @@ document.addEventListener('click', (e) => {
   const per = t.closest('[data-period]');
   if (per) {
     S.filters.period = per.dataset.period;
+    if (S.filters.period !== 'upcoming') S.filters.within = 0;
     renderFilters();
+    return renderView();
+  }
+  const prog = t.closest('[data-program]');
+  if (prog) {
+    S.filters.program = prog.dataset.program;
+    renderFilters();
+    return renderView();
+  }
+  const within = t.closest('[data-within]');
+  if (within) {
+    S.filters.within = Number(within.dataset.within);
+    S.rank.limit = 30;
+    if (S.tab !== 'rank') renderFilters();
+    return renderView();
+  }
+  // 순위 · 인기 탭 조건
+  const rk = t.closest('[data-rank-scope], [data-rank-at], [data-rank-metric], [data-rank-group]');
+  if (rk) {
+    const ds = rk.dataset;
+    if (ds.rankScope) {
+      S.rank.scope = ds.rankScope;
+      if (S.rank.scope !== 'upcoming') S.filters.within = 0;
+    }
+    if (ds.rankAt != null) S.rank.at = Number(ds.rankAt);
+    if (ds.rankMetric) S.rank.metric = ds.rankMetric;
+    if (ds.rankGroup) S.rank.group = ds.rankGroup;
+    S.rank.limit = 30;
+    S.rank.orgLimit = 20;
+    return renderView();
+  }
+  const more = t.closest('[data-rank-more]');
+  if (more) {
+    if (more.dataset.rankMore === 'org') S.rank.orgLimit += 20;
+    else S.rank.limit += 30;
     return renderView();
   }
   const met = t.closest('[data-metric]');
@@ -1370,9 +1766,9 @@ window.addEventListener('resize', () => {
 
 window.addEventListener('hashchange', () => {
   const t = location.hash.slice(1);
-  if (['overview', 'courses', 'own', 'settings'].includes(t) && t !== S.tab) setTab(t);
+  if (TABS.includes(t) && t !== S.tab) setTab(t);
 });
 
 const initial = location.hash.slice(1);
-if (['overview', 'courses', 'own', 'settings'].includes(initial) && !(READONLY && initial === 'settings')) S.tab = initial;
+if (TABS.includes(initial) && !(READONLY && initial === 'settings')) S.tab = initial;
 load();

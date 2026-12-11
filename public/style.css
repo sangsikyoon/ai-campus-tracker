@@ -371,3 +371,22 @@ td.input-cell input.memo { width: 160px; text-align: left; }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .footnote { font-size: 12px; color: var(--ink-3); margin-top: 12px; }
 .loading { opacity: 0.55; transition: opacity .2s; }
+
+/* ───────── 순위 · 인기 ───────── */
+.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1000px) { .grid-3 { grid-template-columns: 1fr; } }
+.seg-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.seg-label { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.rank-bar { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin: 20px 0 4px; }
+.rank-item { grid-template-columns: 28px 1fr auto; }
+.rank-item .up-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-item .up-meta .dot { vertical-align: middle; margin-right: 4px; }
+.rank-val { font-size: 14px; }
+.rank-val b { font-size: 15px; }
+.rank-no { font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--ink-2); text-align: center; }
+.rank-item:first-child .rank-no { color: var(--ink); }
+.rank-cell { color: var(--ink-2); font-weight: 600; width: 36px; }
+.org-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.more-row { display: flex; justify-content: center; margin-top: 12px; }
+.check-row { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-weight: 400; }
+.check-row label { display: inline-flex; align-items: center; gap: 6px; }

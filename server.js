@@ -109,7 +109,7 @@ async function handleApi(req, res, url) {
       const body = await readJson(req);
       const before = loadConfig();
       const patch = {};
-      for (const k of ['source', 'refreshHours', 'monthsBack', 'monthsForward', 'crseTracseSe', 'scheduleMinHours', 'companies']) {
+      for (const k of ['source', 'refreshHours', 'monthsBack', 'monthsForward', 'crseTracseSe', 'scheduleMinHours', 'programs', 'marketScope', 'companies']) {
         if (body[k] !== undefined) patch[k] = body[k];
       }
       if (typeof body.authKey === 'string') patch.authKey = body.authKey;
@@ -119,6 +119,7 @@ async function handleApi(req, res, url) {
       const scopeChanged =
         JSON.stringify(before.companies.map((c) => c.keywords)) !== JSON.stringify(cfg.companies.map((c) => c.keywords)) ||
         (src === 'api' && before.crseTracseSe !== cfg.crseTracseSe) ||
+        (src === 'web' && (before.programs.join() !== cfg.programs.join() || before.marketScope !== cfg.marketScope)) ||
         before.monthsBack !== cfg.monthsBack ||
         before.monthsForward !== cfg.monthsForward;
       const refreshing = src !== 'demo' && (sourceChanged || scopeChanged) && !collector.getStatus().running;

@@ -5,6 +5,10 @@
   "monthsForward": 6,
   "crseTracseSe": "C0104",
   "scheduleMinHours": 12,
+  "programs": [
+    "aicampus"
+  ],
+  "marketScope": "all",
   "companies": [
     {
       "id": "goorm",
