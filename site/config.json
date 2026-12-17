@@ -152,6 +152,19 @@
       "titleExclude": [],
       "excludeOrgIds": [],
       "slot": 10
+    },
+    {
+      "id": "ktcloud",
+      "name": "KT클라우드",
+      "brand": "kt cloud TECH UP",
+      "keywords": [
+        "케이티클라우드"
+      ],
+      "own": false,
+      "titleInclude": [],
+      "titleExclude": [],
+      "excludeOrgIds": [],
+      "slot": 11
     }
   ]
 }
